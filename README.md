@@ -4,6 +4,9 @@
 </p>
 
 <p align="center">
+  <a href="https://rectify-ragvue.streamlit.app/">
+    <img src="https://img.shields.io/badge/Live_Demo-Streamlit-FF4B4B?style=flat-square&labelColor=1e293b&logo=streamlit&logoColor=white" alt="Live Demo"/>
+  </a>
   <img src="https://img.shields.io/badge/Failure_Routing-Deterministic-6366f1?style=flat-square&labelColor=1e293b" alt="Deterministic Routing"/>
   <img src="https://img.shields.io/badge/Taxonomy-4_Families_%C2%B7_23_Slices-0d9488?style=flat-square&labelColor=1e293b" alt="Taxonomy"/>
   <img src="https://img.shields.io/badge/LLM_Backends-Claude_%C2%B7_OpenAI_%C2%B7_Ministral_%C2%B7_Qwen_%C2%B7_Ollama-0284c7?style=flat-square&labelColor=1e293b" alt="Supported LLM Backends"/>
@@ -176,10 +179,10 @@ Without an API key, **Generate explanation** falls back to a deterministic summa
 
 ## Ecosystem: RAGVue → Rectify
 
-| Step | Tool | Role |
-|---|---|---|
-| **1. Evaluate** | [RAGVue](https://github.com/KeerthanaMurugaraj/RAGVue-Diagnostic) | Reference-free per-case evaluation across 22 retrieval, grounding, and answer metrics |
-| **2. Diagnose & Repair** | **Rectify** *(this repo)* | Clusters failures into 23 slices, proposes human-approved config patches, and verifies before/after deltas |
+| Step | Tool | Live Demo | Role |
+|---|---|---|---|
+| **1. Evaluate** | [RAGVue](https://github.com/KeerthanaMurugaraj/RAGVue-Diagnostic) | [ragvue-diagnostic.streamlit.app](https://ragvue-diagnostic.streamlit.app/) | Reference-free per-case evaluation across 22 retrieval, grounding, and answer metrics |
+| **2. Diagnose & Repair** | **Rectify** *(this repo)* | [rectify-ragvue.streamlit.app](https://rectify-ragvue.streamlit.app/) | Clusters failures into 23 slices, proposes human-approved config patches, and verifies before/after deltas |
 
 ## Key Design Principles
 
