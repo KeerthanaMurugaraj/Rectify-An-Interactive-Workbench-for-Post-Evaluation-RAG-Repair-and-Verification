@@ -2,9 +2,9 @@ name: Run Tests (CI)
 
 on:
   push:
-    branches: [main, feat/cloud-ready-and-tests]
+    branches: [master, main, feat/cloud-ready-and-tests]
   pull_request:
-    branches: [main]
+    branches: [master, main]
 
 jobs:
   test:
