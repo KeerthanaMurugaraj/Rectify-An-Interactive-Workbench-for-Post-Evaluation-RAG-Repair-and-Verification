@@ -1,11 +1,17 @@
 import numpy as np
-from sentence_transformers import SentenceTransformer
 from typing import List
 from .chunker import Chunk
 
 
 class DenseRetriever:
     def __init__(self, chunks: List[Chunk], model_name: str = "all-MiniLM-L6-v2"):
+        try:
+            from sentence_transformers import SentenceTransformer
+        except ImportError as exc:
+            raise ImportError(
+                "DenseRetriever requires 'sentence-transformers'. "
+                "Install full dependencies with: pip install -r requirements-full.txt"
+            ) from exc
         self.chunks = chunks
         self.model = SentenceTransformer(model_name)
         texts = [c.text for c in chunks]

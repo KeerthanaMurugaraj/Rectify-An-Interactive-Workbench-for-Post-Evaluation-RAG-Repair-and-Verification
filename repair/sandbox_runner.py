@@ -43,13 +43,20 @@ def _rerun_rag(cases: list[EvalCase], patched_config: dict) -> list[dict]:
     chunks = load_and_chunk(str(corpus_path), chunk_size, chunk_overlap)
 
     # Build the same retriever type that generated the original case
+    # Fall back gracefully to BM25 if `sentence-transformers` is not installed (e.g. lightweight cloud deploy)
     retriever_name = cases[0].retriever if cases else "bm25"
     if retriever_name == "dense":
-        from rag.dense_retriever import DenseRetriever
-        retriever = DenseRetriever(chunks)
+        try:
+            from rag.dense_retriever import DenseRetriever
+            retriever = DenseRetriever(chunks)
+        except ImportError:
+            retriever = BM25Retriever(chunks)
     elif retriever_name == "hybrid":
-        from rag.hybrid_retriever import HybridRetriever
-        retriever = HybridRetriever(chunks)
+        try:
+            from rag.hybrid_retriever import HybridRetriever
+            retriever = HybridRetriever(chunks)
+        except ImportError:
+            retriever = BM25Retriever(chunks)
     else:
         retriever = BM25Retriever(chunks)
 
@@ -91,13 +98,9 @@ def _simple_rerank(question: str, contexts: list[str], top_k: int) -> list[str]:
 
 
 def _evaluate_ragvue(raw_items: list[dict]) -> list[dict]:
-    _ollama_host = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
-    os.environ.setdefault("OPENAI_API_KEY", "ollama")
-    os.environ.setdefault("OPENAI_BASE_URL", f"{_ollama_host}/v1")
-
-    import ragvue.src.core.llm_judge as _lj
-    _lj.default_model = lambda: "mistral:latest"
+    from contextlib import nullcontext
     import ragvue
+    from repair.llm_config import build_ragvue_runtime_overrides
 
     items = [
         {
@@ -108,7 +111,16 @@ def _evaluate_ragvue(raw_items: list[dict]) -> list[dict]:
         }
         for r in raw_items
     ]
-    result = ragvue.evaluate(items, metrics=METRICS)
+
+    overrides = build_ragvue_runtime_overrides()
+    try:
+        from ragvue.src.core.llm_judge import use_runtime_config
+        ctx = use_runtime_config(overrides)
+    except ImportError:
+        ctx = nullcontext()
+
+    with ctx:
+        result = ragvue.evaluate(items, metrics=METRICS)
     if len(raw_items) != len(result["results"]):
         raise ValueError(
             f"RAGVue returned {len(result['results'])} results for {len(raw_items)} inputs"

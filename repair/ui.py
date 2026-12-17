@@ -8,6 +8,14 @@ import streamlit as st
 from repair.clustering import build_slices, slice_cases
 from repair.delta_report import compute_delta
 from repair.explainer import explain_slice
+from repair.llm_config import (
+    LLM_PROVIDERS,
+    get_active_model,
+    get_active_provider,
+    get_user_delta_dir,
+    has_provider_credentials,
+    list_eval_files,
+)
 from repair.loader import load_eval_results
 from repair.models import RepairCard, RepairSlice, Slice
 from repair.provenance import get_history, is_closed, log_approval, log_rejection, reopen
@@ -39,13 +47,16 @@ def render_repair_lab(eval_path: Path | None = None):
     st.markdown("## 🛠 Repair Lab")
 
     if eval_path is None:
-        eval_files = sorted(Path("evals").glob("eval_*.json")) if Path("evals").exists() else []
+        eval_files = list_eval_files()
         if not eval_files:
-            st.warning("No eval files found in `evals/`. Run `python evaluate.py` first.")
+            st.warning("No eval files found. Upload one in **📂 Upload / Load** or run `python evaluate.py`.")
             return
+        active = st.session_state.get("active_eval_file")
+        default_idx = eval_files.index(active) if active in eval_files else 0
         eval_path = st.selectbox(
             "Eval file",
             eval_files,
+            index=default_idx,
             format_func=lambda p: p.name,
             key="repair_eval_sel",
         )
@@ -149,17 +160,23 @@ def _render_slice_panel(sl: Slice, eval_path: Path | None = None):
 
     # AI Explanation
     card = build_repair_card(sl)
-    with st.expander("🤖 AI Explanation (Claude Haiku)", expanded=False):
+    _prov = get_active_provider()
+    _prov_label = str(LLM_PROVIDERS.get(_prov, {}).get("label", _prov))
+    _active_model = get_active_model(_prov)
+    with st.expander(f"🤖 AI Explanation ({_prov_label})", expanded=False):
         key = f"explanation_{sl.slice_type.value}"
         if key not in st.session_state:
             st.session_state[key] = None
         if st.button("Generate explanation", key=f"explain_btn_{sl.slice_type.value}"):
-            with st.spinner("Asking Claude Haiku…"):
+            with st.spinner(f"Asking {_active_model}…"):
                 st.session_state[key] = explain_slice(sl, card)
         if st.session_state[key]:
             st.markdown(st.session_state[key])
         else:
-            st.caption("Click **Generate explanation** for a natural-language summary. Requires `ANTHROPIC_API_KEY`.")
+            if has_provider_credentials(_prov):
+                st.caption(f"Click **Generate explanation** for a natural-language summary using `{_active_model}`.")
+            else:
+                st.caption("Click **Generate explanation** for a summary. Set a provider key in the sidebar for LLM explanations (otherwise uses a deterministic summary).")
 
     # Cases in slice
     with st.expander(f"📋 Cases in this slice ({sl.size})", expanded=False):
@@ -386,14 +403,13 @@ def _run_sandbox_inline(
         "avg_deltas":       report.avg_deltas,
     })
 
-    # Persist per-case deltas to evals/deltas/ for the Delta Explorer tab
+    # Persist per-case deltas to session delta dir (or evals/deltas locally) for Delta Explorer
     import json
     from datetime import datetime
     from zoneinfo import ZoneInfo
     _b_idx = {c.case_id: c for c in before_cases}
     _a_idx = {c.case_id: c for c in after_cases}
-    delta_dir = Path("evals/deltas")
-    delta_dir.mkdir(parents=True, exist_ok=True)
+    delta_dir = get_user_delta_dir()
     _ts_suffix = datetime.now(ZoneInfo("Europe/Berlin")).strftime("%Y%m%dT%H%M%S")
     (delta_dir / f"{card.card_id}_{_ts_suffix}.json").write_text(json.dumps({
         "card_id":     card.card_id,

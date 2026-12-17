@@ -62,7 +62,7 @@ _PROMPT_TEMPLATES = {
 def generate(
     question: str,
     contexts: List[str],
-    model: str = DEFAULT_MODEL,
+    model: str | None = None,
     temperature: float = 0.3,
     prompt_mode: str = "normal",
     abstain_if_unsupported: bool = False,
@@ -74,8 +74,24 @@ def generate(
     template = _PROMPT_TEMPLATES.get(effective_mode, _PROMPT_TEMPLATES["normal"])
     prompt = template.format(context=context_text, question=question)
 
+    # Route via Rectify's multi-provider LLM config when a cloud/open-weights provider is active
+    try:
+        from repair.llm_config import call_text_llm, get_active_provider
+
+        provider = get_active_provider()
+        if provider != "ollama":
+            return call_text_llm(
+                messages=[{"role": "user", "content": prompt}],
+                model=model,
+                temperature=temperature,
+                max_tokens=512,
+                provider=provider,
+            )
+    except ImportError:
+        pass
+
     payload = json.dumps({
-        "model": model,
+        "model": model or DEFAULT_MODEL,
         "prompt": prompt,
         "stream": False,
         "options": {"temperature": temperature},
