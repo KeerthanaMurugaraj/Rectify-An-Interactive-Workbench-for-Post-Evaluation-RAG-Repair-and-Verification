@@ -8,19 +8,27 @@ _CET = ZoneInfo("Europe/Berlin")
 from pathlib import Path
 from typing import Any
 
+from repair.llm_config import get_provenance_path
 from repair.models import RepairCard
 
-PROVENANCE_PATH = Path("repair_provenance.json")
+PROVENANCE_PATH: Path | None = None
+
+
+def _resolve_path() -> Path:
+    return PROVENANCE_PATH if PROVENANCE_PATH is not None else get_provenance_path()
 
 
 def _load() -> list[dict]:
-    if PROVENANCE_PATH.exists():
-        return json.loads(PROVENANCE_PATH.read_text())
+    path = _resolve_path()
+    if path.exists():
+        return json.loads(path.read_text())
     return []
 
 
 def _save(records: list[dict]) -> None:
-    PROVENANCE_PATH.write_text(json.dumps(records, indent=2))
+    path = _resolve_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(records, indent=2))
 
 
 def log_approval(

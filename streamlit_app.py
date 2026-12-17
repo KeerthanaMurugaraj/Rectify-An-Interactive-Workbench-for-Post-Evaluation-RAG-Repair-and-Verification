@@ -7,6 +7,32 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+from repair.llm_config import (
+    LLM_PROVIDERS,
+    get_active_provider,
+    get_config_value,
+    get_user_eval_dir,
+    has_provider_credentials,
+    is_shipped_delta,
+    list_delta_files,
+    list_eval_files,
+    set_runtime_config,
+)
+
+
+def _session_cfg() -> dict[str, str]:
+    """Per-browser-session LLM config dict (never leaks via global os.environ)."""
+    if "rectify_runtime_cfg" not in st.session_state:
+        st.session_state["rectify_runtime_cfg"] = {}
+    return st.session_state["rectify_runtime_cfg"]
+
+
+def _sync_runtime_cfg() -> None:
+    set_runtime_config(_session_cfg())
+
+
+_sync_runtime_cfg()
+
 # ── Theme ──────────────────────────────────────────────────────────────────────
 if "dark_mode" not in st.session_state:
     st.session_state["dark_mode"] = False
@@ -88,17 +114,18 @@ h1, h2, h3, h4, h5, h6 { color: #EEE0CC !important; }
 [data-testid="stDataFrame"] > div { background-color: #2A2018 !important; }
 
 /* Form elements */
-.stTextInput input,.stNumberInput input { background-color: #2A2018 !important; color: #EEE0CC !important; border-color: #4A3828 !important; }
-.stTextArea textarea { background-color: #2A2018 !important; color: #EEE0CC !important; border-color: #4A3828 !important; }
-[data-baseweb="input"] { background-color: #2A2018 !important; }
-[data-baseweb="input"] input { color: #EEE0CC !important; }
+.stTextInput input,.stNumberInput input { background-color: #2A2018 !important; color: #EEE0CC !important; -webkit-text-fill-color: #EEE0CC !important; border-color: #4A3828 !important; }
+.stTextInput input::placeholder,.stTextArea textarea::placeholder { color: #8A6C4A !important; -webkit-text-fill-color: #8A6C4A !important; }
+.stTextArea textarea { background-color: #2A2018 !important; color: #EEE0CC !important; -webkit-text-fill-color: #EEE0CC !important; border-color: #4A3828 !important; }
+[data-baseweb="input"] { background-color: #2A2018 !important; border-color: #4A3828 !important; }
+[data-baseweb="input"] input { color: #EEE0CC !important; -webkit-text-fill-color: #EEE0CC !important; }
 
 /* Selectbox */
 [data-baseweb="select"] > div { background-color: #2A2018 !important; color: #EEE0CC !important; border-color: #4A3828 !important; }
-[data-baseweb="select"] span { color: #EEE0CC !important; }
-[data-baseweb="popover"],[data-baseweb="menu"] { background-color: #2A2018 !important; }
-li[role="option"],[data-baseweb="option"] { background-color: #2A2018 !important; color: #EEE0CC !important; }
-li[role="option"]:hover,[data-baseweb="option"]:hover { background-color: #3A3020 !important; }
+[data-baseweb="select"] span,[data-baseweb="select"] svg { color: #EEE0CC !important; fill: #EEE0CC !important; }
+[data-baseweb="popover"],[data-baseweb="menu"],ul[role="listbox"] { background-color: #2A2018 !important; }
+li[role="option"],[data-baseweb="option"],[data-baseweb="option"] * { background-color: #2A2018 !important; color: #EEE0CC !important; }
+li[role="option"]:hover,[data-baseweb="option"]:hover,[role="option"][aria-selected="true"] { background-color: #3A3020 !important; }
 
 /* Labels */
 [data-testid="stRadio"] label,[data-testid="stCheckbox"] label,[data-testid="stSelectbox"] label,
@@ -573,8 +600,103 @@ with st.sidebar:
     from pathlib import Path
     import json
 
-    eval_dir = Path("evals")
-    existing = sorted(eval_dir.glob("eval_*.json")) if eval_dir.exists() else []
+    existing = list_eval_files()
+
+    # ── LLM Provider & Session API Key ──
+    st.markdown("**🧠 LLM Provider (Optional)**")
+    _cfg = _session_cfg()
+    _provider_keys = list(LLM_PROVIDERS.keys())
+    _provider_labels = [str(LLM_PROVIDERS[k]["label"]) for k in _provider_keys]
+    _cur_prov = get_active_provider()
+    _prov_idx = _provider_keys.index(_cur_prov) if _cur_prov in _provider_keys else 0
+
+    _chosen_label = st.selectbox(
+        "LLM backend",
+        _provider_labels,
+        index=_prov_idx,
+        key="rectify_provider_select",
+        help="Used for AI Explanations & live Sandbox reruns. Stored per browser session only.",
+        label_visibility="collapsed",
+    )
+    _sel_prov = _provider_keys[_provider_labels.index(_chosen_label)]
+    _cfg["RECTIFY_LLM_PROVIDER"] = _sel_prov
+
+    _prov_cfg = LLM_PROVIDERS[_sel_prov]
+    _preset_models = list(_prov_cfg.get("models", []))
+    _model_choices = _preset_models + ["Custom model ID…"] if _preset_models else ["Custom model ID…"]
+    _chosen_model = st.selectbox(
+        "Model",
+        _model_choices,
+        key=f"rectify_model_select_{_sel_prov}",
+    )
+    if _chosen_model == "Custom model ID…":
+        _custom_model = st.text_input(
+            "Custom model ID",
+            value=str(_prov_cfg.get("default_model", "")),
+            key=f"rectify_custom_model_{_sel_prov}",
+        ).strip()
+        if _custom_model:
+            _cfg["RECTIFY_LLM_MODEL"] = _custom_model
+    else:
+        _cfg["RECTIFY_LLM_MODEL"] = _chosen_model
+
+    _base_env = _prov_cfg.get("base_url_env")
+    if _base_env:
+        _cur_base = get_config_value(str(_base_env)) or str(_prov_cfg.get("base_url", ""))
+        _new_base = st.text_input(
+            str(_base_env),
+            value=_cur_base,
+            placeholder="http://localhost:11434/v1",
+            key=f"rectify_base_{_sel_prov}",
+        ).strip()
+        if _new_base:
+            _cfg[str(_base_env)] = _new_base
+
+    _sync_runtime_cfg()
+
+    _key_env = str(_prov_cfg.get("api_key_env", ""))
+    if _prov_cfg.get("requires_key", True) and _key_env:
+        _has_key = has_provider_credentials(_sel_prov)
+        st.caption(f"{'✅' if _has_key else '⚪'} `{_key_env}` {'active (session)' if _has_key else 'not set'}")
+        st.text_input(
+            _key_env,
+            type="password",
+            placeholder=f"Paste {_key_env} (session-only)",
+            key=f"rectify_key_in_{_sel_prov}",
+            label_visibility="collapsed",
+        )
+        _kc1, _kc2 = st.columns(2)
+
+        def _use_rectify_key(env_name=_key_env, prov=_sel_prov):
+            val = st.session_state.get(f"rectify_key_in_{prov}", "").strip()
+            c = _session_cfg()
+            if val:
+                c[env_name] = val
+                st.session_state[f"rectify_key_msg_{prov}"] = "set"
+            else:
+                c.pop(env_name, None)
+                st.session_state[f"rectify_key_msg_{prov}"] = "empty"
+            _sync_runtime_cfg()
+
+        def _forget_rectify_key(env_name=_key_env, prov=_sel_prov):
+            _session_cfg().pop(env_name, None)
+            st.session_state[f"rectify_key_in_{prov}"] = ""
+            st.session_state[f"rectify_key_msg_{prov}"] = "cleared"
+            _sync_runtime_cfg()
+
+        _kc1.button("Use key", on_click=_use_rectify_key, key=f"rectify_use_{_sel_prov}", use_container_width=True)
+        _kc2.button("Forget", on_click=_forget_rectify_key, key=f"rectify_forget_{_sel_prov}", use_container_width=True)
+        _kmsg = st.session_state.get(f"rectify_key_msg_{_sel_prov}")
+        if _kmsg == "set":
+            st.success("Key set for this session.")
+        elif _kmsg == "cleared":
+            st.info("Key cleared.")
+        elif _kmsg == "empty":
+            st.warning("No key entered.")
+    else:
+        st.caption("✅ Local / no key required")
+
+    st.divider()
 
     # ── Dataset status ──
     st.markdown("**📁 Datasets**")
@@ -680,7 +802,7 @@ tab_upload, tab_explorer, tab_diagnose, tab_repair, tab_delta, tab_history = st.
 
 # ── Upload / Load ──────────────────────────────────────────────────────────────
 with tab_upload:
-    existing = sorted(eval_dir.glob("eval_*.json")) if eval_dir.exists() else []
+    existing = list_eval_files()
 
     st.markdown(
         '<div class="upload-welcome">'
@@ -748,11 +870,12 @@ with tab_upload:
     uploaded = st.file_uploader("Drop a RAGVue JSON file here", type=["json"], key="upload_ragvue",
                                 help="Export from RAGVue using `ragvue.export('results.json')`")
     if uploaded:
-        eval_dir.mkdir(exist_ok=True)
-        dest = eval_dir / uploaded.name
+        dest_dir = get_user_eval_dir()
+        safe_name = Path(uploaded.name).name
+        dest = dest_dir / safe_name
         dest.write_bytes(uploaded.read())
         st.session_state["active_eval_file"] = dest
-        st.success(f"Saved to `{dest}` and set as active file.", icon="✅")
+        st.success(f"Loaded `{safe_name}` for this session and set as active file.", icon="✅")
         st.rerun()
 
 # ── Case Explorer ─────────────────────────────────────────────────────────────
@@ -763,7 +886,7 @@ with tab_explorer:
     from repair.loader import load_eval_results
     from repair.clustering import slice_cases as _slice_cases
 
-    _exp_files = sorted(eval_dir.glob("eval_*.json")) if eval_dir.exists() else []
+    _exp_files = list_eval_files()
     if not _exp_files:
         st.warning("No eval files found. Go to **📂 Upload / Load** first.")
     else:
@@ -1011,10 +1134,9 @@ with tab_explorer:
 # ── Delta Explorer ─────────────────────────────────────────────────────────────
 with tab_delta:
     st.markdown("## 📈 Delta Explorer")
-    st.caption("Before / after metric deltas for every sandbox run — persisted across sessions")
+    st.caption("Before / after metric deltas for every sandbox run")
 
-    _delta_dir = Path("evals/deltas")
-    _delta_files = sorted(_delta_dir.glob("*.json")) if _delta_dir.exists() else []
+    _delta_files = list_delta_files()
 
     if not _delta_files:
         st.info("No sandbox runs recorded yet. Run a sandbox in **🛠 Repair Lab** first.")
@@ -1031,10 +1153,11 @@ with tab_delta:
         _dh1, _dh2 = st.columns([6, 1])
         _dh1.markdown(f"### {_dr.get('slice_label','—')}  ·  `{_dr.get('family','—')}`")
         _dh1.caption(f"Run at {_dr.get('ran_at','—')[:19].replace('T',' ')}")
-        if _dh2.button("🗑 Delete", key=f"del_delta_{_delta_sel.stem}", type="secondary", use_container_width=True):
-            _delta_sel.unlink()
-            st.success("Delta run deleted.")
-            st.rerun()
+        if not is_shipped_delta(_delta_sel):
+            if _dh2.button("🗑 Delete", key=f"del_delta_{_delta_sel.stem}", type="secondary", use_container_width=True):
+                _delta_sel.unlink()
+                st.success("Delta run deleted.")
+                st.rerun()
 
         # Summary metrics
         mc1, mc2, mc3, mc4 = st.columns(4)
@@ -1138,13 +1261,12 @@ with tab_delta:
 with tab_diagnose:
     st.markdown("## 🔍 Failure Diagnosis")
 
-    from pathlib import Path as _Path
     from repair.loader import load_eval_results
     from repair.clustering import slice_cases, build_slices
     from repair.models import RepairSlice, FailureFamily
     from repair.root_cause import infer_root_cause
 
-    eval_files = sorted(_Path("evals").glob("eval_*.json")) if _Path("evals").exists() else []
+    eval_files = list_eval_files()
     if not eval_files:
         st.warning("No eval files in `evals/`. Go to **📂 Upload / Load** first.")
     else:

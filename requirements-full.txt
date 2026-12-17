@@ -1,0 +1,4 @@
+# Full local dependencies (adds dense embeddings via sentence-transformers + RAGAS adapter support)
+-r requirements.txt
+sentence-transformers>=3.0
+ragas>=0.1

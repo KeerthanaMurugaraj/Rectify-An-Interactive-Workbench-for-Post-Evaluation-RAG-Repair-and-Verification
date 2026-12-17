@@ -1,17 +1,36 @@
-# Rectify - An Interactive Post-evaluation Workbench for RAG pipeline diagnosis, repair, and verification.
+<h1 align="center">Rectify</h1>
+<p align="center">
+  <strong>An Interactive Post-Evaluation Workbench for RAG Diagnosis, Repair &amp; Verification</strong>
+</p>
 
-Rectify sits downstream of your RAG evaluator. It takes per-case evaluation results, groups failures by root cause into named repair slices, proposes config-level fixes, lets you approve and edit them, reruns only the broken cases, and shows a verified before/after delta report.
+<p align="center">
+  <img src="https://img.shields.io/badge/Failure_Routing-Deterministic-6366f1?style=flat-square&labelColor=1e293b" alt="Deterministic Routing"/>
+  <img src="https://img.shields.io/badge/Taxonomy-4_Families_%C2%B7_23_Slices-0d9488?style=flat-square&labelColor=1e293b" alt="Taxonomy"/>
+  <img src="https://img.shields.io/badge/LLM_Backends-Claude_%C2%B7_OpenAI_%C2%B7_Ministral_%C2%B7_Qwen_%C2%B7_Ollama-0284c7?style=flat-square&labelColor=1e293b" alt="Supported LLM Backends"/>
+  <img src="https://img.shields.io/badge/License-Apache_2.0-475569?style=flat-square&labelColor=1e293b" alt="License"/>
+</p>
+
+https://github.com/user-attachments/assets/30b03d0a-a107-49c2-8c1d-9b74450163d4
+
+Rectify sits downstream of your RAG evaluator (such as [RAGVue](https://github.com/KeerthanaMurugaraj/RAGVue-Diagnostic)). It takes per-case evaluation results, groups failures by root cause into named repair slices, proposes config-level fixes, lets you approve and edit them, reruns only the broken cases, and shows a verified before/after delta report.
 
 ## Quick Start
 
 ```bash
-git clone git@github.com:KeerthanaMurugaraj/Rectify-An-Interactive-Workbench-for-Post-Evaluation-RAG-Repair-and-Verification.git
-cd Rectify
-pip install -r requirements.txt
+git clone https://github.com/KeerthanaMurugaraj/Rectify-An-Interactive-Workbench-for-Post-Evaluation-RAG-Repair-and-Verification.git
+cd Rectify-An-Interactive-Workbench-for-Post-Evaluation-RAG-Repair-and-Verification
+pip install -r requirements.txt      # lightweight UI + BM25 + multi-LLM support
+# pip install -r requirements-full.txt  # optional: adds dense embeddings & RAGAS
 streamlit run streamlit_app.py
 ```
 
-Three sample eval files are included in `evals/` — load any of them from the **Upload / Load** tab to explore the full workflow instantly with no setup.
+Three sample eval files are included in `evals/` (plus 3 sample delta reports in `evals/deltas/`) — load any of them from the **Upload / Load** tab to explore the full workflow instantly with no API key setup.
+
+### Running Tests
+
+```bash
+pytest -v
+```
 
 ---
 ## Interface Screenshots
@@ -143,14 +162,24 @@ evals/
 
 ---
 
-## Optional: LLM Explanations
+## Optional: LLM Explanations & Live Sandbox Reruns
 
-The Repair Lab has a "Generate explanation" button that calls an LLM to summarise a slice in plain language. This is optional and requires an Anthropic API key:
+The Repair Lab has a **Generate explanation** button and a **▶ Run Sandbox** button. Both support **Claude (Anthropic)**, **OpenAI**, **open-weights models (Ministral, Qwen)** via Mistral API, OpenRouter, or Hugging Face Inference Router, and **local Ollama** — selectable directly in the sidebar (per-session isolated) or via environment variables:
 
 ```bash
-export ANTHROPIC_API_KEY=your_key_here
+export RECTIFY_LLM_PROVIDER=anthropic   # anthropic | openai | mistral | openrouter | huggingface | ollama
+export ANTHROPIC_API_KEY=your_key_here  # or OPENAI_API_KEY / MISTRAL_API_KEY / OPENROUTER_API_KEY / HF_TOKEN
 ```
-Without a key, the button falls back to a deterministic summary. The explanation agent does not affect routing, slicing, or repair decisions.
+Without an API key, **Generate explanation** falls back to a deterministic summary. The explanation agent does not affect routing, slicing, or repair decisions.
+
+---
+
+## Ecosystem: RAGVue → Rectify
+
+| Step | Tool | Role |
+|---|---|---|
+| **1. Evaluate** | [RAGVue](https://github.com/KeerthanaMurugaraj/RAGVue-Diagnostic) | Reference-free per-case evaluation across 22 retrieval, grounding, and answer metrics |
+| **2. Diagnose & Repair** | **Rectify** *(this repo)* | Clusters failures into 23 slices, proposes human-approved config patches, and verifies before/after deltas |
 
 ## Key Design Principles
 
